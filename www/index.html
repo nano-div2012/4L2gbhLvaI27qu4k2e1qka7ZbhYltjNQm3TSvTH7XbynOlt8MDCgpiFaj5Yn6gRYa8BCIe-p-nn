@@ -1,11 +1,948 @@
 <!DOCTYPE html>
-<html>
+<html lang="ms">
 <head>
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=0">
-    <meta http-equiv="Refresh" content="0; url='https://example.com/'" />
-    <script>window.location.replace("https://example.com/");</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Camera Gate v18</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin:0; font-family: system-ui, -apple-system, sans-serif; background:#0d1117; color:#c9d1d9;
+         display:flex; flex-direction:column; align-items:center; padding:14px; gap:12px;
+         min-height:100vh; }
+  h1 { font-size:17px; margin:0; letter-spacing:1px; }
+  .panel { width:100%; max-width:720px; background:#161b22; border:1px solid #30363d;
+           border-radius:10px; padding:14px; display:flex; flex-direction:column; gap:10px; }
+  .panel h2 { font-size:14px; margin:0; color:#8b949e; font-weight:600; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  input { padding:10px 12px; font-size:15px; border-radius:6px; border:1px solid #30363d;
+          background:#0d1117; color:#c9d1d9; flex:1; min-width:120px; }
+  button { padding:9px 16px; border:0; border-radius:6px; background:#1f6feb; color:#fff;
+           font-size:13px; cursor:pointer; transition: background .15s; }
+  button:active { transform: scale(0.97); }
+  button.green { background:#238636; }
+  button.red { background:#da3633; }
+  button.gray { background:#30363d; }
+  button.torch { background:#b8860b; }
+  button.torch.on { background:#f2c744; color:#000; }
+  button.lock { background:#6e40c9; }
+  button.lock.on { background:#d29922; color:#000; }
+  button:disabled { background:#21262d; color:#6e7681; cursor:default; }
+  video { width:100%; max-width:660px; border-radius:8px; background:#000; display:none; }
+  .status { padding:7px 11px; border-radius:6px; background:#0d1117; font-size:12px;
+            border:1px solid #30363d; }
+  .status.live { background:#1f6feb; color:#fff; border-color:#1f6feb; }
+  .status.err  { background:#5a1e1e; color:#ffa198; border-color:#5a1e1e; }
+  .status.ok   { background:#1f4a2a; color:#a7f3d0; border-color:#1f4a2a; }
+  .status.warn { background:#5a4a1e; color:#ffd8a8; border-color:#5a4a1e; }
+  .hide { display:none !important; }
+  .badge { font-size:10px; padding:3px 8px; border-radius:10px; background:#30363d;
+           color:#8b949e; text-transform:uppercase; letter-spacing:1px; }
+  .paircode { font-size:32px; letter-spacing:10px; font-family:monospace; color:#58a6ff;
+              background:#0d1117; border:1px dashed #30363d; border-radius:8px;
+              padding:14px; text-align:center; user-select:all; }
+  .cam-toggle { display:flex; gap:6px; }
+  .cam-toggle button { flex:1; }
+  .cam-toggle button.active { background:#238636; }
+  .note { font-size:11px; color:#8b949e; line-height:1.5; }
+
+  /* ===== LOCK SCREEN v2 ===== */
+  #lockOverlay {
+    position:fixed; inset:0; z-index:9999;
+    background: radial-gradient(circle at 50% 0%, #1a2230 0%, #05070b 70%);
+    display:none; align-items:center; justify-content:center;
+    padding:16px; overflow:auto;
+  }
+  #lockOverlay.show { display:flex; animation: fadeLock .2s ease; }
+  @keyframes fadeLock { from { opacity:0; } to { opacity:1; } }
+
+  .lock-card {
+    width:100%; max-width:360px;
+    background: linear-gradient(180deg, #161b22 0%, #0f141b 100%);
+    border: 1px solid #30363d;
+    border-radius: 22px;
+    box-shadow: 0 20px 50px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.04);
+    padding: 26px 22px 22px;
+    display:flex; flex-direction:column; align-items:center; gap:14px;
+  }
+  .lock-icon-wrap {
+    width:64px; height:64px; border-radius:50%;
+    background: radial-gradient(circle at 30% 25%, #3b2a5c, #1c1430);
+    border: 1px solid #6e40c9;
+    display:flex; align-items:center; justify-content:center;
+    font-size:28px;
+    box-shadow: 0 0 24px rgba(110,64,201,.45);
+  }
+  .lock-title { font-size:20px; font-weight:700; color:#fff; margin:0; letter-spacing:.5px; }
+  .lock-sub { font-size:12.5px; color:#8b949e; margin:0; text-align:center; line-height:1.45; }
+
+  .pin-dots {
+    display:flex; gap:10px; justify-content:center; margin: 4px 0 2px; height:20px;
+  }
+  .pin-dot {
+    width:14px; height:14px; border-radius:50%;
+    background:#21262d; border:1px solid #30363d;
+    transition: background .15s, transform .15s, border-color .15s;
+  }
+  .pin-dot.on {
+    background:#58a6ff; border-color:#58a6ff;
+    transform: scale(1.08);
+    box-shadow: 0 0 10px rgba(88,166,255,.55);
+  }
+  .pin-dot.err { background:#ff6b6b; border-color:#ff6b6b; }
+
+  .keypad {
+    display:grid; grid-template-columns: repeat(3, 1fr);
+    gap: 10px; width:100%; margin-top:4px;
+  }
+  .key {
+    height:54px; border-radius:14px;
+    background:#1c222b; border:1px solid #2d333b;
+    color:#e6edf3; font-size:22px; font-weight:600;
+    display:flex; align-items:center; justify-content:center;
+    cursor:pointer; user-select:none;
+    transition: background .12s, transform .08s;
+  }
+  .key:active { background:#2a313c; transform: scale(0.95); }
+  .key.act { background:#21262d; color:#8b949e; font-size:15px; }
+  .key.zero { grid-column: 2; }
+
+  .lock-actions { display:flex; gap:10px; width:100%; margin-top:6px; }
+  .lock-btn {
+    flex:1; height:46px; border-radius:12px; font-size:14px; font-weight:600;
+    border:0; cursor:pointer;
+  }
+  .lock-btn.unlock { background:#238636; color:#fff; }
+  .lock-btn.unlock:active { background:#2ea043; }
+  .lock-btn.clear { background:#30363d; color:#c9d1d9; }
+
+  #lockError {
+    min-height:18px; font-size:12.5px; text-align:center;
+    color:#ffa198; font-weight:500;
+  }
+  .pin-length-hint { font-size:11px; color:#6e7681; }
+
+/* ===== VELLARA AUTH / DEVELOPER GATE ===== */
+body:not(.vellara-entered) > *:not(#vellaraAuth):not(script){display:none!important}
+#vellaraAuth{position:fixed;inset:0;z-index:20000;display:flex;align-items:center;justify-content:center;padding:18px;background:radial-gradient(circle at 50% 0,#4b1018 0,#16080d 42%,#050608 100%);color:#f5f5f5;font-family:system-ui,sans-serif;overflow:auto}
+.va-card{width:100%;max-width:410px;background:linear-gradient(160deg,#21151a,#0d0d12);border:1px solid #7f2632;border-radius:24px;padding:25px;box-shadow:0 18px 70px #000b,0 0 35px #c0163030}
+.va-brand{text-align:center;font-size:30px;font-weight:950;letter-spacing:5px;color:#ff334b;text-shadow:0 0 18px #e11b35}
+.va-sub{text-align:center;color:#aaa;font-size:12px;margin:5px 0 20px}
+.va-tabs{display:flex;gap:8px;margin-bottom:16px}.va-tabs button{flex:1;background:#29232a;border:1px solid #49323a}.va-tabs button.active{background:#9d182b}
+.va-field{display:block;width:100%;margin:9px 0;padding:13px;border-radius:11px;border:1px solid #4a343b;background:#0b0c10;color:white;outline:none}
+.va-primary{width:100%;padding:13px;border-radius:11px;background:linear-gradient(90deg,#8f1025,#e32c42);font-weight:800;letter-spacing:1px}
+.va-msg{min-height:20px;color:#ff9aa6;font-size:12px;margin-top:10px;text-align:center}
+#vaRobot{position:fixed;right:15px;bottom:15px;width:58px;height:58px;border-radius:50%;background:linear-gradient(145deg,#ff334b,#681020);border:2px solid #ff9ba7;color:white;font-size:27px;box-shadow:0 5px 25px #e21b4666;z-index:20002}
+#vaHelp{position:fixed;right:82px;bottom:18px;width:min(270px,70vw);background:#17131a;border:1px solid #a12b40;border-radius:15px;padding:14px;color:#eee;font-size:12px;z-index:20003;display:none;box-shadow:0 8px 30px #000b}
+.va-panel{background:#19151b;border:1px solid #6e2635;border-radius:14px;padding:13px;margin-top:13px}.va-panel h3{margin:0 0 10px;color:#ff6578;font-size:14px}.va-panel input,.va-panel textarea,.va-panel select{width:100%;margin:5px 0;padding:10px;background:#0b0c10;color:white;border:1px solid #49323a;border-radius:8px}.va-panel textarea{min-height:65px;resize:vertical}.va-small{font-size:11px;color:#aaa}.va-ban{position:fixed;inset:0;z-index:30000;background:radial-gradient(circle,#3c0710,#050506 70%);display:none;align-items:center;justify-content:center;padding:20px;text-align:center;color:white}.va-ban-card{max-width:390px;width:100%;border:2px solid #ff304b;background:#16090d;padding:28px 20px;border-radius:22px;box-shadow:0 0 45px #ff123955}.va-ban h2{color:#ff334b;font-size:25px}.va-ban strong{color:#fff}.va-hide{display:none!important}
+
+</style>
 </head>
-<body style="margin:0;padding:0;background-color:#ffffff;display:flex;justify-content:center;align-items:center;height:100vh;font-family:sans-serif;">
-    Redirecting...
+<body>
+
+<div id="vellaraAuth">
+ <div class="va-card">
+  <div class="va-brand">VELLARA</div><div class="va-sub">SECURE ACCESS SYSTEM</div>
+  <div class="va-tabs"><button id="vaLoginTab" class="active">LOGIN</button><button id="vaRegTab">REGISTER</button></div>
+  <div id="vaLoginForm"><input class="va-field" id="vaLoginUser" placeholder="Username" autocomplete="username"><input class="va-field" id="vaLoginPass" type="password" placeholder="Password" autocomplete="current-password"><button class="va-primary" id="vaLoginBtn">MASUK</button></div>
+  <div id="vaRegForm" class="va-hide"><input class="va-field" id="vaRegUser" placeholder="Username baharu"><input class="va-field" id="vaRegPass" type="password" placeholder="Password"><input class="va-field" id="vaRegConfirm" type="password" placeholder="Confirm password"><button class="va-primary" id="vaRegisterBtn">CREATE ACCOUNT</button></div>
+  <div class="va-msg" id="vaAuthMsg"></div>
+  <div class="va-small" style="text-align:center">Akses aplikasi memerlukan akaun berdaftar.</div>
+ </div>
+ <button id="vaRobot" title="Tutorial AI">🤖</button><div id="vaHelp">Hai! Saya VELLARA AI 🤖<br><br><b>Register:</b> Tekan REGISTER, isi username, password dan confirm password, kemudian CREATE ACCOUNT.<br><br><b>Login:</b> Masukkan username dan password, kemudian tekan MASUK. Akaun developer mempunyai akses Developer Panel.</div>
+</div>
+<div class="va-ban" id="vaBanScreen"><div class="va-ban-card"><div style="font-size:42px">⛔</div><h2>ACC ANDA KENA BANNED</h2><p>Duration banned: <strong id="vaBanDuration"></strong></p><p>Alasan: <strong id="vaBanReason"></strong></p><p class="va-small">Hubungi pihak pengurusan jika anda rasa ini satu kesilapan.</p></div></div>
+<div class="va-panel va-hide" id="vaDeveloperPanel" style="width:100%;max-width:720px">
+ <h3>👑 DEVELOPER PANEL — VELLARA</h3><div class="va-small">Pengurusan akaun dan role pengguna.</div>
+ <h3 style="margin-top:14px">BAN USERNAME</h3><input id="vaBanUser" placeholder="Username pengguna"><input id="vaBanDays" type="number" min="1" max="36500" placeholder="Duration banned (hari)"><textarea id="vaBanWhy" placeholder="Alasan: tulis alasan ban sendiri"></textarea><button class="red" id="vaBanBtn">BAN USER</button> <button class="gray" id="vaUnbanBtn">UNBAN USER</button>
+ <h3 style="margin-top:16px">BERI ROLE</h3><input id="vaRoleUser" placeholder="Username pengguna"><select id="vaRoleSelect"><option>MEMBER</option><option>PREMIUM</option><option>ADMIN</option><option>BIG ADMIN</option><option>GOD</option><option>BOSS</option></select><button class="green" id="vaGiveRoleBtn">SIMPAN ROLE</button>
+ <div class="va-small" id="vaDevMsg" style="margin-top:8px"></div>
+</div>
+
+  <h1>CAMERA GATE v18</h1>
+
+  <div id="modePanel" class="panel">
+    <h2>Pilih peranan peranti ini</h2>
+    <div class="row">
+      <button class="green" id="pickA">Saya Fon A (Jana Kod + Kawal)</button>
+      <button id="pickB">Saya Fon B (Pair + Stream Kamera)</button>
+    </div>
+    <div class="status">
+      <b>Fon A</b>: jana kod, kawal kamera sendiri, akses kamera Fon B, Torchlight, dan Lock Device.<br>
+      <b>Fon B</b>: masukkan kod, pair, stream kamera. Bila dikunci, skrin penuh PIN muncul — kamera tidak dipaparkan di Fon B.
+    </div>
+  </div>
+
+  <!-- ===== FON A ===== -->
+  <div id="panelA" class="panel hide">
+    <div class="row"><h2>Fon A — Pengawal</h2><span class="badge">Fon A</span></div>
+
+    <h2>1. Kod Pairing</h2>
+    <div class="paircode" id="pairCodeA">------</div>
+    <div class="row">
+      <button id="copyCodeBtn" disabled>Copy Kod</button>
+      <button class="red" id="newCodeBtn">Kod Baru</button>
+    </div>
+    <div class="status" id="codeStatus">menyambung broker...</div>
+
+    <h2>2. Kamera Sendiri</h2>
+    <div class="cam-toggle">
+      <button id="selfFrontBtn">Depan</button>
+      <button id="selfBackBtn">Belakang</button>
+    </div>
+    <div class="row">
+      <button class="green" id="selfStartBtn">Hidupkan</button>
+      <button class="red" id="selfStopBtn" disabled>Matikan</button>
+    </div>
+    <div class="status" id="selfStatus">kamera sendiri belum dihidupkan</div>
+    <video id="selfPreview" playsinline muted></video>
+
+    <h2>3. Kamera Fon B (selepas pairing)</h2>
+    <div class="cam-toggle">
+      <button id="remoteFrontBtn">Depan</button>
+      <button id="remoteBackBtn">Belakang</button>
+    </div>
+    <div class="row">
+      <button class="torch" id="torchBtn" disabled>Torchlight: OFF</button>
+      <button class="lock" id="lockDeviceBtn" disabled>Lock Device: OFF</button>
+      <button class="red" id="remoteStopBtn" disabled>Stop Kamera Fon B</button>
+    </div>
+    <div class="status" id="remoteStatus">belum pairing</div>
+    <video id="remoteVideo" playsinline muted autoplay></video>
+
+    <h2>4. PIN Kunci Fon B</h2>
+    <div class="row">
+      <input id="pinInputA" type="text" inputmode="numeric" placeholder="PIN 4–8 digit"
+             maxlength="8" autocomplete="off"
+             style="letter-spacing:4px;text-align:center;">
+      <button id="setPinBtn" disabled>Set PIN</button>
+    </div>
+    <div class="status" id="pinStatusA">PIN belum ditetapkan — default 0000</div>
+  </div>
+
+  <!-- ===== FON B ===== -->
+  <div id="panelB" class="panel hide">
+    <div class="row"><h2>Fon B — Sasaran</h2><span class="badge">Fon B</span></div>
+
+    <h2>1. Masukkan Kod Pairing</h2>
+    <div class="row">
+      <input id="pairInputB" type="text" placeholder="KOD DARI FON A"
+             maxlength="6" autocomplete="off"
+             style="letter-spacing:6px;text-align:center;text-transform:uppercase;">
+      <button id="pairBtnB">Pair</button>
+    </div>
+    <div class="status" id="pairStatusB">masukkan kod dari Fon A</div>
+
+    <h2>2. Kamera Fon B</h2>
+    <div class="cam-toggle">
+      <button id="bFrontBtn">Depan</button>
+      <button id="bBackBtn">Belakang</button>
+    </div>
+    <div class="row">
+      <button class="green" id="bStartBtn" disabled>Hidupkan Kamera</button>
+      <button class="red" id="bStopBtn" disabled>Matikan Kamera</button>
+    </div>
+    <div class="status" id="bStatus">kamera belum dihidupkan</div>
+    <div class="status" id="bTorchStatus">Torchlight: tiada</div>
+    <div class="note">
+      Stream dihantar melalui WebRTC direct track. Bila dikunci oleh Fon A,
+      skrin penuh PIN akan muncul — kamera tidak dipaparkan di skrin ini.
+    </div>
+    <video id="bPreview" playsinline muted autoplay></video>
+  </div>
+
+  <!-- ===== LOCK OVERLAY v2 (Fon B) ===== -->
+  <div id="lockOverlay">
+    <div class="lock-card">
+      <div class="lock-icon-wrap">🔒</div>
+      <h2 class="lock-title">Peranti Dikunci</h2>
+      <p class="lock-sub">Masukkan PIN yang ditetapkan oleh pengawal untuk membuka kunci.</p>
+
+      <div class="pin-dots" id="lockPinDots"></div>
+      <div class="pin-length-hint" id="pinLengthHint">4 digit</div>
+
+      <div class="keypad" id="lockKeypad">
+        <button class="key" data-num="1">1</button>
+        <button class="key" data-num="2">2</button>
+        <button class="key" data-num="3">3</button>
+        <button class="key" data-num="4">4</button>
+        <button class="key" data-num="5">5</button>
+        <button class="key" data-num="6">6</button>
+        <button class="key" data-num="7">7</button>
+        <button class="key" data-num="8">8</button>
+        <button class="key" data-num="9">9</button>
+        <button class="key act" id="lockClearBtn">C</button>
+        <button class="key" data-num="0">0</button>
+        <button class="key act" id="lockBackBtn">⌫</button>
+      </div>
+
+      <div class="lock-actions">
+        <button class="lock-btn clear" id="lockClearAll">Kosongkan</button>
+        <button class="lock-btn unlock" id="lockSubmitBtn">Buka Kunci</button>
+      </div>
+      <div id="lockError"></div>
+    </div>
+  </div>
+
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+/* =====================================================================
+   CAMERA GATE v18
+   Perubahan:
+   - Overlay kunci v2: kad kemas, papan kekunci angka tersuai 0–9,
+     bulatan PIN (dot) yang jelas, butang C/⌫/Kosongkan/Buka Kunci.
+   - Input papan kekunci fizikal / tampal tetap berfungsi (keydown).
+   - Panjang PIN fleksibel 4–8 digit; dots mengikut panjang PIN semasa.
+   ===================================================================== */
+
+const $ = (id) => document.getElementById(id);
+const CODE_PREFIX = "cg18-";
+const CODE_LEN = 6;
+const RTC_CONFIG = {
+  iceServers: [
+    { urls: "stun:stun.l.google.com:19302" },
+    { urls: "stun:stun1.l.google.com:19302" }
+  ]
+};
+
+let role = null, peer = null, conn = null, myCode = null;
+
+function genCode() {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let c = "";
+  for (let i = 0; i < CODE_LEN; i++) c += chars[Math.floor(Math.random() * chars.length)];
+  return c;
+}
+function peerIdFromCode(code) { return CODE_PREFIX + code.toUpperCase(); }
+
+let wakeLock = null;
+async function requestWakeLock() {
+  try {
+    if ("wakeLock" in navigator && !wakeLock) {
+      wakeLock = await navigator.wakeLock.request("screen");
+      wakeLock.addEventListener("release", () => { wakeLock = null; });
+    }
+  } catch (e) {}
+}
+
+/* =====================================================================
+   FON A
+   ===================================================================== */
+function startFonA() {
+  role = "A";
+  $("modePanel").classList.add("hide");
+  $("panelA").classList.remove("hide");
+  createHost();
+}
+
+function createHost() {
+  if (peer) { try { peer.destroy(); } catch(e){} peer = null; }
+  if (conn) { try { conn.close(); } catch(e){} conn = null; }
+  clearRemote();
+
+  myCode = genCode();
+  const id = peerIdFromCode(myCode);
+  $("pairCodeA").textContent = myCode;
+  $("copyCodeBtn").disabled = false;
+  $("codeStatus").textContent = "menyambung broker...";
+  $("codeStatus").className = "status";
+
+  peer = new Peer(id, { debug: 1 });
+  peer.on("open", () => {
+    $("codeStatus").textContent = "kod aktif — copy dan masukkan di Fon B";
+    $("codeStatus").className = "status ok";
+  });
+  peer.on("connection", (c) => { conn = c; setupConnA(c); });
+  peer.on("call", (call) => {
+    call.answer();
+    call.on("stream", (stream) => {
+      const v = $("remoteVideo");
+      v.srcObject = stream;
+      v.style.display = "block";
+      v.play().catch(() => {});
+      $("remoteStatus").textContent = "stream Fon B aktif (WebRTC track)";
+      $("remoteStatus").className = "status live";
+      $("remoteStopBtn").disabled = false;
+      $("torchBtn").disabled = false;
+      $("lockDeviceBtn").disabled = false;
+      $("setPinBtn").disabled = false;
+      window._callA = call;
+    });
+    call.on("close", () => { clearRemote(); });
+  });
+  peer.on("error", (err) => {
+    if (err.type === "unavailable-id") createHost();
+    else {
+      $("codeStatus").textContent = "ralat: " + err.type;
+      $("codeStatus").className = "status err";
+    }
+  });
+  peer.on("disconnected", () => { if (peer && !peer.destroyed) peer.reconnect(); });
+}
+
+function setupConnA(c) {
+  c.on("open", () => {
+    $("remoteStatus").textContent = "Fon B paired — menunggu kamera...";
+    $("remoteStatus").className = "status ok";
+  });
+  c.on("data", (data) => {
+    if (!data || typeof data !== "object") return;
+    const t = data.type;
+    if (t === "camera_on") {
+      $("remoteStatus").textContent = `Fon B kamera on (${data.facing})`;
+      $("remoteStatus").className = "status ok";
+    } else if (t === "camera_off") {
+      clearRemote();
+    } else if (t === "torch_status") {
+      $("torchBtn").classList.toggle("on", !!data.on);
+      $("torchBtn").textContent = `Torchlight: ${data.on ? "ON" : "OFF"}`;
+    } else if (t === "lock_status") {
+      $("lockDeviceBtn").classList.toggle("on", !!data.on);
+      $("lockDeviceBtn").textContent = `Lock Device: ${data.on ? "ON" : "OFF"}`;
+    } else if (t === "bg") {
+      $("remoteStatus").textContent = "Fon B di latar belakang — stream berjalan";
+      $("remoteStatus").className = "status warn";
+    } else if (t === "resume") {
+      $("remoteStatus").textContent = "stream Fon B aktif";
+      $("remoteStatus").className = "status live";
+    } else if (t === "status") {
+      $("remoteStatus").textContent = data.msg;
+      $("remoteStatus").className = "status";
+    }
+  });
+  c.on("close", () => {
+    clearRemote();
+    $("remoteStatus").textContent = "Fon B terputus";
+    $("remoteStatus").className = "status err";
+  });
+}
+
+let torchOnA = false, lockOnA = false, currentPin = "0000";
+
+function clearRemote() {
+  const v = $("remoteVideo");
+  if (v.srcObject) {
+    v.srcObject.getTracks().forEach(t => t.stop());
+    v.srcObject = null;
+  }
+  v.style.display = "none";
+  $("remoteStopBtn").disabled = true;
+  $("torchBtn").disabled = true;
+  $("lockDeviceBtn").disabled = true;
+  $("setPinBtn").disabled = true;
+  $("torchBtn").classList.remove("on");
+  $("torchBtn").textContent = "Torchlight: OFF";
+  $("lockDeviceBtn").classList.remove("on");
+  $("lockDeviceBtn").textContent = "Lock Device: OFF";
+  torchOnA = false;
+  lockOnA = false;
+  $("remoteStatus").textContent = "stream dihentikan";
+  $("remoteStatus").className = "status";
+  if (window._callA) { try { window._callA.close(); } catch(e){} window._callA = null; }
+}
+
+/* =====================================================================
+   FON B
+   ===================================================================== */
+function startFonB() {
+  role = "B";
+  $("modePanel").classList.add("hide");
+  $("panelB").classList.remove("hide");
+  bindVisibilityB();
+  setupLockOverlayB();
+}
+
+function tryPairB() {
+  const code = $("pairInputB").value.trim().toUpperCase();
+  if (code.length !== CODE_LEN) {
+    $("pairStatusB").textContent = "kod mesti 6 aksara";
+    $("pairStatusB").className = "status err";
+    return;
+  }
+  $("pairStatusB").textContent = "menyambung...";
+  $("pairStatusB").className = "status";
+  if (peer) { try { peer.destroy(); } catch(e){} peer = null; }
+
+  peer = new Peer(undefined, { debug: 1 });
+  peer.on("open", () => {
+    const targetId = peerIdFromCode(code);
+    conn = peer.connect(targetId, { reliable: true });
+    conn.on("open", () => {
+      $("pairStatusB").textContent = "pairing berjaya — hidupkan kamera";
+      $("pairStatusB").className = "status ok";
+      $("bStartBtn").disabled = false;
+      startHeartbeatB();
+    });
+    conn.on("data", (data) => {
+      if (!data || typeof data !== "object") return;
+      if (data.type === "remote_stop") {
+        stopBCamera();
+        $("pairStatusB").textContent = "dihentikan oleh Fon A";
+        $("pairStatusB").className = "status";
+      } else if (data.type === "remote_facing") {
+        bFacing = data.facing;
+        updateBFacingUI();
+        if (bStream) startBCamera();
+      } else if (data.type === "torch") {
+        setTorchB(!!data.on);
+      } else if (data.type === "lock_device") {
+        if (data.on) {
+          if (data.pin) lockPinB = data.pin;
+          lockDeviceB(true);
+        } else {
+          lockDeviceB(false);
+        }
+      } else if (data.type === "set_pin") {
+        lockPinB = data.pin || lockPinB;
+        renderLockDots(0);
+        $("pinLengthHint").textContent = `${lockPinB.length} digit`;
+        if (conn && conn.open) conn.send({ type: "lock_status", on: lockActiveB });
+      }
+    });
+    conn.on("close", () => {
+      $("pairStatusB").textContent = "sambungan tertutup";
+      $("pairStatusB").className = "status err";
+      stopBCamera();
+    });
+  });
+  peer.on("error", (err) => {
+    if (err.type === "peer-unavailable") {
+      $("pairStatusB").textContent = "kod tidak dijumpai — semak kod";
+      $("pairStatusB").className = "status err";
+    } else {
+      $("pairStatusB").textContent = "ralat: " + err.type;
+      $("pairStatusB").className = "status err";
+    }
+  });
+}
+
+/* ---------- Kamera Fon B ---------- */
+let bStream = null, bFacing = "environment";
+let heartbeatTimerB = null, bCall = null;
+let silentCtx = null, audioKeepaliveTrack = null;
+let bTorchSupported = false, bTorchOn = false;
+let lockActiveB = false, lockPinB = "0000";
+let lockEntry = "";
+
+function updateBFacingUI() {
+  $("bFrontBtn").classList.toggle("active", bFacing === "user");
+  $("bBackBtn").classList.toggle("active", bFacing === "environment");
+}
+
+async function startBCamera() {
+  try {
+    if (bStream) bStream.getTracks().forEach(t => t.stop());
+    bStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: bFacing, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 24 } },
+      audio: false
+    });
+    $("bPreview").srcObject = bStream;
+    $("bPreview").style.display = "block";
+    await $("bPreview").play();
+
+    const track = bStream.getVideoTracks()[0];
+    bTorchSupported = false;
+    bTorchOn = false;
+    try {
+      const caps = track.getCapabilities ? track.getCapabilities() : {};
+      bTorchSupported = !!caps.torch;
+    } catch (e) {}
+    $("bTorchStatus").textContent = bTorchSupported
+      ? "Torchlight: tersedia"
+      : "Torchlight: tidak disokong pada kamera ini";
+    $("bTorchStatus").className = bTorchSupported ? "status ok" : "status warn";
+
+    $("bStatus").textContent = `kamera Fon B aktif (${bFacing === "user" ? "depan" : "belakang"})`;
+    $("bStatus").className = "status live";
+    $("bStartBtn").disabled = true;
+    $("bStopBtn").disabled = false;
+    updateBFacingUI();
+
+    await requestWakeLock();
+    startSilentAudio();
+    sendCameraOn();
+    startMediaCall();
+  } catch (e) {
+    $("bStatus").textContent = "gagal: " + e.message;
+    $("bStatus").className = "status err";
+  }
+}
+
+function stopBCamera() {
+  stopMediaCall();
+  stopSilentAudio();
+  if (bStream) { bStream.getTracks().forEach(t => t.stop()); bStream = null; }
+  $("bPreview").srcObject = null;
+  $("bPreview").style.display = "none";
+  $("bStatus").textContent = "kamera Fon B dimatikan";
+  $("bStatus").className = "status";
+  $("bStartBtn").disabled = !conn || !conn.open;
+  $("bStopBtn").disabled = true;
+  $("bFrontBtn").classList.remove("active");
+  $("bBackBtn").classList.remove("active");
+  $("bTorchStatus").textContent = "Torchlight: tiada";
+  $("bTorchStatus").className = "status";
+  bTorchSupported = false;
+  bTorchOn = false;
+  sendCameraOff();
+}
+
+async function setTorchB(on) {
+  if (!bStream) {
+    $("bTorchStatus").textContent = "Torchlight: kamera belum dihidupkan";
+    $("bTorchStatus").className = "status err";
+    return;
+  }
+  if (bFacing !== "environment") {
+    $("bTorchStatus").textContent = "Torchlight hanya untuk kamera belakang";
+    $("bTorchStatus").className = "status warn";
+    if (conn && conn.open) conn.send({ type: "torch_status", on: false });
+    return;
+  }
+  const track = bStream.getVideoTracks()[0];
+  if (!track) return;
+  try {
+    await track.applyConstraints({ advanced: [{ torch: on }] });
+    bTorchOn = on;
+    $("bTorchStatus").textContent = `Torchlight: ${on ? "ON" : "OFF"}`;
+    $("bTorchStatus").className = on ? "status live" : "status ok";
+    if (conn && conn.open) conn.send({ type: "torch_status", on });
+  } catch (e) {
+    $("bTorchStatus").textContent = "Torchlight gagal: " + e.message;
+    $("bTorchStatus").className = "status err";
+    if (conn && conn.open) conn.send({ type: "torch_status", on: false });
+  }
+}
+
+/* ---------- Lock Device v2 (keypad tersuai) ---------- */
+function setupLockOverlayB() {
+  $("lockKeypad").addEventListener("click", (e) => {
+    const btn = e.target.closest("button");
+    if (!btn) return;
+    if (btn.id === "lockClearBtn" || btn.id === "lockClearAll") {
+      lockEntry = "";
+      renderLockDots(0);
+      $("lockError").textContent = "";
+      return;
+    }
+    if (btn.id === "lockBackBtn") {
+      lockEntry = lockEntry.slice(0, -1);
+      renderLockDots(lockEntry.length);
+      return;
+    }
+    const num = btn.dataset.num;
+    if (num !== undefined) {
+      if (lockEntry.length >= lockPinB.length) return;
+      lockEntry += num;
+      renderLockDots(lockEntry.length);
+      $("lockError").textContent = "";
+      if (lockEntry.length === lockPinB.length) tryUnlockB();
+    }
+  });
+
+  $("lockSubmitBtn").onclick = () => tryUnlockB();
+
+  // Papan kekunci fizikal + tampal
+  document.addEventListener("keydown", (e) => {
+    if (!lockActiveB) return;
+    if (/^\d$/.test(e.key)) {
+      if (lockEntry.length < lockPinB.length) {
+        lockEntry += e.key;
+        renderLockDots(lockEntry.length);
+        if (lockEntry.length === lockPinB.length) tryUnlockB();
+      }
+      e.preventDefault();
+    } else if (e.key === "Backspace") {
+      lockEntry = lockEntry.slice(0, -1);
+      renderLockDots(lockEntry.length);
+      e.preventDefault();
+    } else if (e.key === "Enter") {
+      tryUnlockB();
+      e.preventDefault();
+    }
+  });
+}
+
+function renderLockDots(n) {
+  const dots = $("lockPinDots");
+  dots.innerHTML = "";
+  const total = lockPinB.length || 4;
+  for (let i = 0; i < total; i++) {
+    const d = document.createElement("span");
+    d.className = "pin-dot" + (i < n ? " on" : "");
+    dots.appendChild(d);
+  }
+}
+
+function tryUnlockB() {
+  if (!lockActiveB) return;
+  if (lockEntry.length !== lockPinB.length) {
+    $("lockError").textContent = "Masukkan " + lockPinB.length + " digit";
+    return;
+  }
+  if (lockEntry === lockPinB) {
+    $("lockError").textContent = "";
+    $("lockError").style.color = "#a7f3d0";
+    lockActiveB = false;
+    $("lockOverlay").classList.remove("show");
+    lockEntry = "";
+    if (conn && conn.open) conn.send({ type: "lock_status", on: false });
+    if (bStream) {
+      $("bPreview").srcObject = bStream;
+      $("bPreview").style.display = "block";
+    }
+  } else {
+    $("lockError").textContent = "PIN salah — cuba lagi";
+    $("lockError").style.color = "#ffa198";
+    const dots = $("lockPinDots").children;
+    Array.from(dots).forEach(d => d.classList.add("err"));
+    setTimeout(() => {
+      lockEntry = "";
+      renderLockDots(0);
+    }, 600);
+  }
+}
+
+function lockDeviceB(on) {
+  lockActiveB = on;
+  lockEntry = "";
+  if (on) {
+    $("lockOverlay").classList.add("show");
+    $("bPreview").style.display = "none";
+    stopSilentAudio();
+    renderLockDots(0);
+    $("pinLengthHint").textContent = `${lockPinB.length} digit`;
+    $("lockError").textContent = "";
+    if (document.documentElement.requestFullscreen) {
+      document.documentElement.requestFullscreen().catch(() => {});
+    }
+  } else {
+    $("lockOverlay").classList.remove("show");
+    if (bStream) {
+      $("bPreview").srcObject = bStream;
+      $("bPreview").style.display = "block";
+    }
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  }
+  if (conn && conn.open) conn.send({ type: "lock_status", on });
+}
+
+/* ---------- WebRTC call ---------- */
+function startMediaCall() {
+  if (!bStream || !peer) return;
+  if (bCall) { try { bCall.close(); } catch(e){} bCall = null; }
+
+  const targetId = peerIdFromCode($("pairInputB").value.trim().toUpperCase());
+  bCall = peer.call(targetId, bStream);
+  bCall.on("close", () => { bCall = null; });
+  bCall.on("error", (e) => {
+    $("bStatus").textContent = "call ralat: " + e;
+    $("bStatus").className = "status err";
+  });
+}
+
+function stopMediaCall() {
+  if (bCall) { try { bCall.close(); } catch(e){} bCall = null; }
+}
+
+function sendCameraOn() {
+  if (conn && conn.open) conn.send({ type: "camera_on", facing: bFacing });
+}
+function sendCameraOff() {
+  if (conn && conn.open) conn.send({ type: "camera_off" });
+}
+
+/* ---------- Audio keepalive ---------- */
+function startSilentAudio() {
+  try {
+    if (!silentCtx) silentCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (silentCtx.state === "suspended") silentCtx.resume();
+    if (!window._osc) {
+      const osc = silentCtx.createOscillator();
+      const gain = silentCtx.createGain();
+      gain.gain.value = 0.0001;
+      osc.frequency.value = 20;
+      osc.connect(gain);
+      gain.connect(silentCtx.destination);
+      osc.start();
+      window._osc = osc;
+    }
+    if ("mediaSession" in navigator) {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: "Camera Gate — streaming",
+        artist: "Fon B",
+        album: "Camera Gate"
+      });
+    }
+  } catch (e) {}
+}
+
+function stopSilentAudio() {
+  try {
+    if (window._osc) { window._osc.stop(); window._osc.disconnect(); window._osc = null; }
+    if (silentCtx) { silentCtx.close().catch(()=>{}); silentCtx = null; }
+    if ("mediaSession" in navigator) navigator.mediaSession.metadata = null;
+  } catch (e) {}
+}
+
+function startHeartbeatB() {
+  if (heartbeatTimerB) clearInterval(heartbeatTimerB);
+  heartbeatTimerB = setInterval(() => {
+    if (conn && conn.open) conn.send({ type: "heartbeat" });
+  }, 1000);
+}
+
+function bindVisibilityB() {
+  document.addEventListener("visibilitychange", async () => {
+    if (!conn || !conn.open) return;
+    if (document.visibilityState === "hidden") {
+      conn.send({ type: "bg" });
+    } else {
+      conn.send({ type: "resume" });
+      await requestWakeLock();
+      if (bStream) {
+        const live = bStream.getVideoTracks().some(t => t.readyState === "live");
+        if (!live) retryCameraB();
+        else startMediaCall();
+      }
+    }
+  });
+  window.addEventListener("pagehide", () => { if (conn && conn.open) conn.send({ type: "bg" }); });
+  window.addEventListener("pageshow", () => { if (conn && conn.open) conn.send({ type: "resume" }); });
+}
+
+async function retryCameraB() {
+  for (let i = 0; i < 5; i++) {
+    try { await startBCamera(); return; }
+    catch (e) { await new Promise(r => setTimeout(r, 3000)); }
+  }
+}
+
+/* =====================================================================
+   KAMERA SENDIRI FON A
+   ===================================================================== */
+let selfStream = null, selfFacing = "environment";
+async function startSelfCamera() {
+  try {
+    if (selfStream) selfStream.getTracks().forEach(t => t.stop());
+    selfStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: selfFacing, width: { ideal: 1280 }, height: { ideal: 720 } },
+      audio: false
+    });
+    $("selfPreview").srcObject = selfStream;
+    $("selfPreview").style.display = "block";
+    await $("selfPreview").play();
+    $("selfStatus").textContent = `kamera sendiri aktif (${selfFacing === "user" ? "depan" : "belakang"})`;
+    $("selfStatus").className = "status live";
+    $("selfStartBtn").disabled = true;
+    $("selfStopBtn").disabled = false;
+    $("selfFrontBtn").classList.toggle("active", selfFacing === "user");
+    $("selfBackBtn").classList.toggle("active", selfFacing === "environment");
+  } catch (e) {
+    $("selfStatus").textContent = "gagal: " + e.message;
+    $("selfStatus").className = "status err";
+  }
+}
+function stopSelfCamera() {
+  if (selfStream) { selfStream.getTracks().forEach(t => t.stop()); selfStream = null; }
+  $("selfPreview").srcObject = null;
+  $("selfPreview").style.display = "none";
+  $("selfStatus").textContent = "kamera sendiri dimatikan";
+  $("selfStatus").className = "status";
+  $("selfStartBtn").disabled = false;
+  $("selfStopBtn").disabled = true;
+  $("selfFrontBtn").classList.remove("active");
+  $("selfBackBtn").classList.remove("active");
+}
+
+/* =====================================================================
+   BINDINGS
+   ===================================================================== */
+$("pickA").onclick = startFonA;
+$("pickB").onclick = startFonB;
+$("newCodeBtn").onclick = () => { createHost(); };
+$("copyCodeBtn").onclick = () => {
+  if (!myCode) return;
+  navigator.clipboard.writeText(myCode).then(() => {
+    $("codeStatus").textContent = "kod dicopy: " + myCode;
+    $("codeStatus").className = "status ok";
+  });
+};
+
+$("selfFrontBtn").onclick = () => { selfFacing = "user"; if (selfStream) startSelfCamera(); else updateSelfFacingUI(); };
+$("selfBackBtn").onclick = () => { selfFacing = "environment"; if (selfStream) startSelfCamera(); else updateSelfFacingUI(); };
+$("selfStartBtn").onclick = startSelfCamera;
+$("selfStopBtn").onclick = stopSelfCamera;
+function updateSelfFacingUI() {
+  $("selfFrontBtn").classList.toggle("active", selfFacing === "user");
+  $("selfBackBtn").classList.toggle("active", selfFacing === "environment");
+}
+
+$("remoteFrontBtn").onclick = () => {
+  if (conn && conn.open) conn.send({ type: "remote_facing", facing: "user" });
+};
+$("remoteBackBtn").onclick = () => {
+  if (conn && conn.open) conn.send({ type: "remote_facing", facing: "environment" });
+};
+$("remoteStopBtn").onclick = () => {
+  if (conn && conn.open) conn.send({ type: "remote_stop" });
+  clearRemote();
+};
+
+$("torchBtn").onclick = () => {
+  torchOnA = !torchOnA;
+  if (conn && conn.open) conn.send({ type: "torch", on: torchOnA });
+  $("torchBtn").classList.toggle("on", torchOnA);
+  $("torchBtn").textContent = `Torchlight: ${torchOnA ? "ON" : "OFF"}`;
+};
+
+$("lockDeviceBtn").onclick = () => {
+  lockOnA = !lockOnA;
+  if (conn && conn.open) conn.send({ type: "lock_device", on: lockOnA, pin: currentPin });
+  $("lockDeviceBtn").classList.toggle("on", lockOnA);
+  $("lockDeviceBtn").textContent = `Lock Device: ${lockOnA ? "ON" : "OFF"}`;
+};
+
+$("setPinBtn").onclick = () => {
+  const pin = $("pinInputA").value.trim();
+  if (!/^\d{4,8}$/.test(pin)) {
+    $("pinStatusA").textContent = "PIN mesti 4–8 digit nombor";
+    $("pinStatusA").className = "status err";
+    return;
+  }
+  currentPin = pin;
+  if (conn && conn.open) conn.send({ type: "set_pin", pin });
+  $("pinStatusA").textContent = `PIN ditetapkan (${pin.length} digit) — dihantar ke Fon B`;
+  $("pinStatusA").className = "status ok";
+  $("pinInputA").value = "";
+};
+
+$("pairBtnB").onclick = tryPairB;
+$("pairInputB").addEventListener("keydown", (e) => { if (e.key === "Enter") tryPairB(); });
+$("bFrontBtn").onclick = () => { bFacing = "user"; updateBFacingUI(); if (bStream) startBCamera(); };
+$("bBackBtn").onclick = () => { bFacing = "environment"; updateBFacingUI(); if (bStream) startBCamera(); };
+$("bStartBtn").onclick = startBCamera;
+$("bStopBtn").onclick = stopBCamera;
+</script>
+
+<script>
+/* VELLARA local account layer. Local-only demo: data stays in this browser/device. */
+(()=>{
+ const el=id=>document.getElementById(id), key='vellara_accounts_v1', banKey='vellara_bans_v1';
+ const read=k=>{try{return JSON.parse(localStorage.getItem(k)||'{}')}catch(e){return {}}};
+ const write=(k,v)=>localStorage.setItem(k,JSON.stringify(v));
+ const dev={username:'VELLARA',password:'444',role:'DEVELOPER'};
+ function accounts(){let a=read(key);a.VELLARA=dev;return a}
+ function tab(which){el('vaLoginForm').classList.toggle('va-hide',which!=='login');el('vaRegForm').classList.toggle('va-hide',which!=='register');el('vaLoginTab').classList.toggle('active',which==='login');el('vaRegTab').classList.toggle('active',which==='register');el('vaAuthMsg').textContent=''}
+ el('vaLoginTab').onclick=()=>tab('login');el('vaRegTab').onclick=()=>tab('register');
+ el('vaRobot').onclick=()=>{el('vaHelp').style.display=el('vaHelp').style.display==='block'?'none':'block'};
+ function enter(user,account){el('vellaraAuth').classList.add('va-hide');document.body.classList.add('vellara-entered');let old=el('vaDeveloperPanel');if(account.role==='DEVELOPER'){old.classList.remove('va-hide')}else{old.classList.add('va-hide')}let h=document.createElement('div');h.className='panel';h.innerHTML='<div class="row"><b>AKAUN: '+user.replace(/[&<>"']/g,'')+'</b><span class="badge">ROLE: '+account.role+'</span><button class="gray" id="vaLogout" style="margin-left:auto">LOGOUT</button></div>';document.body.insertBefore(h,document.body.children[1]||null);el('vaLogout').onclick=()=>location.reload()}
+ el('vaRegisterBtn').onclick=()=>{let u=el('vaRegUser').value.trim(),p=el('vaRegPass').value,c=el('vaRegConfirm').value;if(!/^[a-zA-Z0-9_]{3,20}$/.test(u)){el('vaAuthMsg').textContent='Username 3–20 aksara (huruf/nombor/_).';return}if(u.toUpperCase()==='VELLARA'){el('vaAuthMsg').textContent='Username ini dikhaskan untuk developer.';return}if(p.length<4){el('vaAuthMsg').textContent='Password minimum 4 aksara.';return}if(p!==c){el('vaAuthMsg').textContent='Confirm password tidak sama.';return}let a=accounts(),k=u.toUpperCase();if(a[k]){el('vaAuthMsg').textContent='Username sudah digunakan.';return}a[k]={username:u,password:p,role:'MEMBER'};write(key,a);el('vaLoginUser').value=u;el('vaLoginPass').value=p;tab('login');el('vaAuthMsg').style.color='#8de6a5';el('vaAuthMsg').textContent='Akaun berjaya dibuat. Sila login.'};
+ el('vaLoginBtn').onclick=()=>{let u=el('vaLoginUser').value.trim(),p=el('vaLoginPass').value,k=u.toUpperCase(),a=accounts(),ac=a[k];if(!ac||ac.password!==p){el('vaAuthMsg').textContent='Username atau password salah.';return}let bans=read(banKey),b=bans[k];if(b){if(b.until>Date.now()){el('vaBanDuration').textContent=b.days+' hari';el('vaBanReason').textContent=b.reason;el('vaBanScreen').style.display='flex';return}else{delete bans[k];write(banKey,bans)}}enter(ac.username,ac)};
+ el('vaBanBtn').onclick=()=>{let u=el('vaBanUser').value.trim(),days=parseInt(el('vaBanDays').value,10),reason=el('vaBanWhy').value.trim();if(!u||!Number.isFinite(days)||days<1||!reason){el('vaDevMsg').textContent='Isi username, tempoh hari dan alasan.';return}let k=u.toUpperCase();if(k==='VELLARA'){el('vaDevMsg').textContent='Akaun developer tidak boleh diban di sini.';return}let b=read(banKey);b[k]={days,reason,until:Date.now()+days*86400000};write(banKey,b);el('vaDevMsg').textContent=u+' berjaya diban selama '+days+' hari.'};
+ el('vaUnbanBtn').onclick=()=>{let k=el('vaBanUser').value.trim().toUpperCase(),b=read(banKey);if(!k){el('vaDevMsg').textContent='Masukkan username.';return}delete b[k];write(banKey,b);el('vaDevMsg').textContent='Ban untuk '+k+' dibuang.'};
+ el('vaGiveRoleBtn').onclick=()=>{let u=el('vaRoleUser').value.trim(),role=el('vaRoleSelect').value;if(!u){el('vaDevMsg').textContent='Masukkan username.';return}let a=accounts(),k=u.toUpperCase();if(!a[k]){el('vaDevMsg').textContent='Akaun tidak dijumpai. Pengguna perlu register dahulu.';return}if(k==='VELLARA'){el('vaDevMsg').textContent='Role developer tidak boleh diubah.';return}a[k].role=role;write(key,a);el('vaDevMsg').textContent='Role '+u+' ditukar kepada '+role+'.'};
+})();
+</script>
+
 </body>
 </html>
